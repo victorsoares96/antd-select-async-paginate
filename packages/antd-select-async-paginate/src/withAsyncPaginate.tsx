@@ -7,6 +7,7 @@ import {
 	buildSelectedValuesSet,
 	everyOptionSelected,
 	isGroupedOptions,
+	removeSelectedOptions,
 	restoreSelectedOptions,
 } from "./selectionUtils";
 import type {
@@ -22,11 +23,11 @@ const defaultCacheUniqs: unknown[] = [];
 type AntdOnChange = GetProp<typeof AntdSelect, "onChange">;
 type AntdOptionRender = GetProp<typeof AntdSelect, "optionRender">;
 type AntdFieldNames = GetProp<typeof AntdSelect, "fieldNames">;
-type AntdDropdownRender = GetProp<typeof AntdSelect, "dropdownRender">;
 
 const defaultNoMoreOptionsContent = "No more options available";
 
 let hideSelectedOptionsUniqCounter = 0;
+let warnedShowSelectedOnTopWithHideSelectedOptions = false;
 
 // Locates the popup's scrolling element without hardcoding antd's internal
 // class names (which would silently break on an antd upgrade): the first
@@ -93,6 +94,7 @@ export function withAsyncPaginate(
 			highlightSearchTerm = false,
 			showSelectedOnTop = false,
 			popupClassName,
+			notFoundContent,
 			optionRender,
 			dropdownRender: dropdownRenderProp,
 			fieldNames,
@@ -164,14 +166,14 @@ export function withAsyncPaginate(
 					? isLoadingLegacyProp
 					: asyncPaginateProps.isLoading;
 
-		// hideSelectedOptions must NOT remove selected options from the
-		// `options` array handed to antd: rc-select rebuilds each selected
-		// option's full data from the current `options` list on every
-		// onChange (proven by an earlier bug — see resolveSelectAllChange),
-		// so an option missing from `options` degrades to an incomplete
-		// object as soon as another option is picked. Hiding is done with a
-		// scoped CSS rule instead, keeping `options` — and antd's internal
-		// value tracking — fully intact.
+		// hideSelectedOptions removes selected options from the `options`
+		// handed to antd (see removeSelectedOptions). Hiding them with CSS
+		// instead left them in antd's option list: antd kept the first one
+		// active, so Enter/Tab toggled an option the user couldn't see, and
+		// notFoundContent never showed. rc-select still sends `{}` in onChange
+		// for selected values missing from `options`; restoreSelectedOptions
+		// rebuilds them from `value`. The class only scopes the popup lookup
+		// done by the auto-load effect below.
 		const hideSelectedOptionsClassNameRef = useRef<string>(undefined);
 		if (!hideSelectedOptionsClassNameRef.current) {
 			hideSelectedOptionsUniqCounter += 1;
@@ -200,9 +202,9 @@ export function withAsyncPaginate(
 				valueFieldName,
 			);
 
-		// hideSelectedOptions hides selected options via `display:none`, so
-		// they stop taking up space in the popup. Once the remaining visible
-		// options no longer overflow `listHeight` the scrollbar disappears —
+		// hideSelectedOptions removes selected options from the popup, so
+		// they stop taking up space. Once the remaining options no longer
+		// overflow `listHeight` the scrollbar disappears —
 		// and with it any chance of a real `onPopupScroll` event ever firing
 		// again, which is the only thing that normally loads the next page.
 		// Re-measure after each render (bounded to one load per distinct
@@ -227,6 +229,18 @@ export function withAsyncPaginate(
 				return;
 			}
 
+			// Every loaded option is selected (so removed): antd renders its
+			// empty state, which has no scroll container to measure.
+			if (allLoadedOptionsSelected) {
+				autoLoadStateRef.current = autoLoadState;
+
+				asyncPaginateProps.handlePopupScroll({
+					currentTarget: { scrollHeight: 0, clientHeight: 0, scrollTop: 0 },
+				} as UIEvent<HTMLDivElement>);
+
+				return;
+			}
+
 			const dropdown = document.querySelector(
 				`.${hideSelectedOptionsClassNameRef.current}`,
 			);
@@ -238,11 +252,10 @@ export function withAsyncPaginate(
 
 			const { scrollHeight, clientHeight, scrollTop } = scrollContainer;
 
-			// A zero-height container is ambiguous: either every loaded option
-			// is hidden (genuinely unscrollable — load more), or the popup
-			// simply hasn't been laid out yet (skip, and re-measure on the
-			// next render instead of loading a page for nothing).
-			if (clientHeight === 0 && !allLoadedOptionsSelected) {
+			// A zero-height container means the popup hasn't been laid out yet:
+			// skip, and re-measure on the next render instead of loading a page
+			// for nothing.
+			if (clientHeight === 0) {
 				return;
 			}
 
@@ -286,45 +299,68 @@ export function withAsyncPaginate(
 			[allOption, asyncPaginateProps.options],
 		);
 
+		if (
+			showSelectedOnTop &&
+			hideSelectedOptions &&
+			!warnedShowSelectedOnTopWithHideSelectedOptions
+		) {
+			warnedShowSelectedOnTopWithHideSelectedOptions = true;
+			console.warn(
+				"antd-select-async-paginate: `showSelectedOnTop` is ignored when `hideSelectedOptions` is enabled, since selected options are removed from the menu.",
+			);
+		}
+
 		// Pins selected option(s) to the top, ahead of whatever
 		// mapOptionsForMenu already produced. Flat options only — bails out
 		// (returns options unchanged) the moment it sees a grouped shape,
 		// since "top of the menu" is ambiguous once options are grouped.
-		const menuOptions = useMemo(
-			() =>
-				showSelectedOnTop
-					? mergeSelectedOnTop(optionsWithSelectAll, value, valueFieldName)
-					: optionsWithSelectAll,
-			[showSelectedOnTop, optionsWithSelectAll, value, valueFieldName],
-		);
+		// Skipped while searching: pinned options don't match the search, and
+		// antd would make the first of them active instead of the first
+		// result, so Enter would toggle it.
+		const pinSelectedOnTop =
+			showSelectedOnTop &&
+			!hideSelectedOptions &&
+			!asyncPaginateProps.inputValue;
 
-		// hideSelectedOptions hides every selected option via CSS, so once
-		// every currently loaded option is selected (and there's nothing left
-		// to load) the dropdown looks empty even though it isn't. Flat
-		// `options` only — bails out for grouped (`GroupBase[]`) options, same
-		// as `mergeSelectedOnTop`.
+		const menuOptions = useMemo(() => {
+			if (hideSelectedOptions) {
+				return removeSelectedOptions(
+					optionsWithSelectAll as unknown[],
+					selectedValues,
+					valueFieldName,
+				);
+			}
+
+			return pinSelectedOnTop
+				? mergeSelectedOnTop(optionsWithSelectAll, value, valueFieldName)
+				: optionsWithSelectAll;
+		}, [
+			hideSelectedOptions,
+			pinSelectedOnTop,
+			optionsWithSelectAll,
+			selectedValues,
+			value,
+			valueFieldName,
+		]);
+
+		// hideSelectedOptions removes every selected option, so once every
+		// currently loaded option is selected (and there's nothing left to
+		// load) the menu is empty because everything was picked, not because
+		// nothing was found: show noMoreOptionsContent in antd's empty state
+		// instead of notFoundContent. Flat `options` only — bails out for
+		// grouped (`GroupBase[]`) options, same as `mergeSelectedOnTop`.
 		const showNoMoreOptionsPlaceholder =
 			hideSelectedOptions &&
 			!asyncPaginateProps.hasMore &&
 			allLoadedOptionsSelected;
 
-		const resolvedDropdownRender: AntdDropdownRender | undefined =
-			showNoMoreOptionsPlaceholder
-				? (menu) => (
-						<>
-							{dropdownRenderProp ? dropdownRenderProp(menu) : menu}
-							<div
-								style={{
-									padding: "8px 12px",
-									textAlign: "center",
-									color: "rgba(0, 0, 0, 0.45)",
-								}}
-							>
-								{noMoreOptionsContent}
-							</div>
-						</>
-					)
-				: dropdownRenderProp;
+		const resolvedNotFoundContent = showNoMoreOptionsPlaceholder ? (
+			<div style={{ textAlign: "center", color: "rgba(0, 0, 0, 0.45)" }}>
+				{noMoreOptionsContent}
+			</div>
+		) : (
+			notFoundContent
+		);
 
 		const highlightOptions =
 			highlightSearchTerm === true ? {} : highlightSearchTerm || undefined;
@@ -398,11 +434,6 @@ export function withAsyncPaginate(
 
 		return (
 			<>
-				{hideSelectedOptions ? (
-					<style>
-						{`.${hideSelectedOptionsClassNameRef.current} .ant-select-item-option-selected { display: none; }`}
-					</style>
-				) : null}
 				<SelectComponent
 					{...(restSelectProps as object)}
 					popupClassName={
@@ -414,7 +445,8 @@ export function withAsyncPaginate(
 					}
 					fieldNames={fieldNames}
 					optionRender={resolvedOptionRender}
-					dropdownRender={resolvedDropdownRender}
+					dropdownRender={dropdownRenderProp}
+					notFoundContent={resolvedNotFoundContent}
 					options={menuOptions as never}
 					value={value}
 					searchValue={asyncPaginateProps.inputValue}

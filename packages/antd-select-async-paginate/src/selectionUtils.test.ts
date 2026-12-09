@@ -1,5 +1,8 @@
 import { describe, expect, test } from "vitest";
-import { restoreSelectedOptions } from "./selectionUtils";
+import {
+	removeSelectedOptions,
+	restoreSelectedOptions,
+} from "./selectionUtils";
 
 type OptionType = { value: string; label: string; extra?: string };
 
@@ -82,5 +85,49 @@ describe("restoreSelectedOptions", () => {
 
 		expect(restoreSelectedOptions(["2"], options, [], "value")).toBe(options);
 		expect(restoreSelectedOptions(["2"], options, null, "value")).toBe(options);
+	});
+});
+
+describe("removeSelectedOptions", () => {
+	test("removes selected options from a flat list", () => {
+		const result = removeSelectedOptions(
+			[alan, renata],
+			new Set(["1"]),
+			"value",
+		);
+
+		expect(result).toEqual([renata]);
+	});
+
+	test("returns the same list when nothing is selected", () => {
+		const options = [alan, renata];
+
+		expect(removeSelectedOptions(options, new Set(), "value")).toBe(options);
+	});
+
+	test("filters inside groups and drops groups left empty", () => {
+		const result = removeSelectedOptions(
+			[
+				{ label: "A", options: [alan] },
+				{ label: "B", options: [alan, renata] },
+			],
+			new Set(["1"]),
+			"value",
+		);
+
+		expect(result).toEqual([{ label: "B", options: [renata] }]);
+	});
+
+	test("matches on a custom value field name", () => {
+		const result = removeSelectedOptions(
+			[
+				{ id: "1", name: "Alan" },
+				{ id: "2", name: "Renata" },
+			],
+			new Set(["2"]),
+			"id",
+		);
+
+		expect(result).toEqual([{ id: "1", name: "Alan" }]);
 	});
 });
