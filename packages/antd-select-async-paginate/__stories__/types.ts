@@ -6,4 +6,5 @@ export type StoryProps = {
 	isLoading?: boolean;
 	isMulti?: boolean;
 	listHeight?: number;
+	notFoundContent?: string;
 };

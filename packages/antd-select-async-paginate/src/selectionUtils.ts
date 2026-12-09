@@ -81,3 +81,33 @@ export function restoreSelectedOptions<OptionType>(
 		return selectedByValue.get(rawKey) ?? item;
 	});
 }
+
+// Removes selected options from the list handed to antd (hideSelectedOptions).
+// Grouped options are filtered inside each group, and groups left empty are
+// dropped. Safe because restoreSelectedOptions rebuilds, from the `value`
+// prop, the selected options antd no longer finds in `options`.
+export function removeSelectedOptions(
+	options: readonly unknown[],
+	selectedValues: Set<unknown>,
+	valueFieldName: string,
+): unknown[] {
+	if (selectedValues.size === 0) {
+		return options as unknown[];
+	}
+
+	const isSelected = (option: unknown) =>
+		selectedValues.has((option as Record<string, unknown>)[valueFieldName]);
+
+	return options.flatMap((option) => {
+		if (option && typeof option === "object" && "options" in option) {
+			const group = option as { options: readonly unknown[] };
+			const groupOptions = group.options.filter((item) => !isSelected(item));
+
+			return groupOptions.length > 0
+				? [{ ...group, options: groupOptions }]
+				: [];
+		}
+
+		return isSelected(option) ? [] : [option];
+	});
+}

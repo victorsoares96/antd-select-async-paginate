@@ -148,11 +148,11 @@ Not required. Boolean, default `false`. Force-closes the popup right after any s
 
 ### hideSelectedOptions
 
-Not required. Boolean, default `false`. Hides already-selected options from the dropdown list. Implemented with a scoped CSS rule rather than removing them from `options` — removing a selected option from `options` breaks rc-select's ability to rebuild that option's full data (label, extra fields) the next time any option is picked, degrading it to an incomplete object. Matches react-select's `hideSelectedOptions` convention.
+Not required. Boolean, default `false`. Removes already-selected options from the dropdown list (flat and grouped `options`; groups left empty are dropped). Selected values stay in `value`, and `onChange` still returns them with their full data even when they are no longer in `options`. When every loaded option is selected and there is nothing left to load, `noMoreOptionsContent` is shown as the empty state. Matches react-select's `hideSelectedOptions` convention.
 
 ### showSelectedOnTop
 
-Not required. Boolean, default `false`. Pins already-selected option(s) to the top of the dropdown, ahead of whatever `mapOptionsForMenu` already produced. Injects the selected value(s) even if they aren't in the currently loaded page of `options`. Matches on `fieldNames.value` (defaults to `"value"`), so it respects a custom field mapping. Flat `options` only — a no-op if `options` is grouped.
+Not required. Boolean, default `false`. Pins already-selected option(s) to the top of the dropdown, ahead of whatever `mapOptionsForMenu` already produced. Injects the selected value(s) even if they aren't in the currently loaded page of `options`. Matches on `fieldNames.value` (defaults to `"value"`), so it respects a custom field mapping. Flat `options` only — a no-op if `options` is grouped. Not applied while there is a search term, so the first result stays first. Ignored (with a console warning) when `hideSelectedOptions` is enabled, since selected options are removed from the menu.
 
 ### highlightSearchTerm
 

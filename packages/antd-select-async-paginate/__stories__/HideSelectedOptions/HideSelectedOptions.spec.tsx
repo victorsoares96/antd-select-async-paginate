@@ -1,7 +1,14 @@
+import { userEvent } from "@vitest/browser/context";
 import { describe, expect, test } from "vitest";
 import { render } from "vitest-browser-react";
 import type { GroupBase, LoadOptions } from "../../src";
-import { getMenuOption, getMultipleValue, openMenu } from "../testUtils";
+import {
+	getAllOptions,
+	getMenuOption,
+	getMultipleValue,
+	openMenu,
+	type,
+} from "../testUtils";
 import { HideSelectedOptions } from "./HideSelectedOptions";
 
 type OptionType = { value: number; label: string };
@@ -111,5 +118,42 @@ describe("HideSelectedOptions", () => {
 		await expect
 			.element(screen.getByText("No more options available"))
 			.toBeInTheDocument();
+	});
+
+	test("removes selected options from the menu instead of hiding them", async () => {
+		const screen = render(<HideSelectedOptions loadOptions={threePerPage} />);
+
+		await openMenu(screen);
+
+		await getMenuOption(screen, "Option 1").click();
+
+		await expect.element(getMenuOption(screen, "Option 2")).toBeInTheDocument();
+		expect(
+			screen.baseElement.querySelector(".ant-select-item-option-selected"),
+		).toBeNull();
+		expect(
+			getAllOptions(screen)
+				.all()
+				.map((option) => option.element().textContent),
+		).not.toContain("Option 1");
+	});
+
+	test("Enter after a search selects the first visible result instead of toggling a selected one", async () => {
+		const screen = render(<HideSelectedOptions />);
+
+		await openMenu(screen);
+
+		await getMenuOption(screen, "Option 2").click();
+		await type(screen, "Option 2");
+
+		await expect
+			.element(getMenuOption(screen, "Option 20"))
+			.toBeInTheDocument();
+
+		await userEvent.keyboard("{Enter}");
+
+		await expect
+			.poll(() => getMultipleValue(screen))
+			.toEqual(["Option 2", "Option 20"]);
 	});
 });
