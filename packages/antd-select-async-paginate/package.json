@@ -1,6 +1,6 @@
 {
   "name": "antd-select-async-paginate",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Wrapper above antd Select that supports pagination on menu scroll",
   "files": [
     "dist",
