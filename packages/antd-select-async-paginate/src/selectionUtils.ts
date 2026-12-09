@@ -36,3 +36,48 @@ export function everyOptionSelected<OptionType>(
 		selectedValues.has((option as Record<string, unknown>)[valueFieldName]),
 	);
 }
+
+// antd builds onChange's options from the loaded options only: a selected value
+// that isn't in the loaded page (e.g. paginated away) comes back as `{}`.
+// The raw values (1st onChange argument) stay aligned index by index with the
+// options, so recover each missing option from the current `value` prop.
+export function restoreSelectedOptions<OptionType>(
+	rawValue: unknown,
+	option: OptionType | readonly OptionType[] | null | undefined,
+	value: OptionType | readonly OptionType[] | null | undefined,
+	valueFieldName: string,
+): OptionType | readonly OptionType[] | null | undefined {
+	if (!Array.isArray(option) || !Array.isArray(rawValue)) {
+		return option;
+	}
+
+	const selected = value == null ? [] : Array.isArray(value) ? value : [value];
+
+	if (selected.length === 0) {
+		return option;
+	}
+
+	const selectedByValue = new Map<unknown, OptionType>(
+		selected.map((item) => [
+			(item as Record<string, unknown>)[valueFieldName],
+			item,
+		]),
+	);
+
+	return option.map((item: OptionType, index: number) => {
+		if (
+			item &&
+			(item as Record<string, unknown>)[valueFieldName] !== undefined
+		) {
+			return item;
+		}
+
+		const raw = rawValue[index];
+		const rawKey =
+			raw && typeof raw === "object"
+				? (raw as Record<string, unknown>).value
+				: raw;
+
+		return selectedByValue.get(rawKey) ?? item;
+	});
+}
