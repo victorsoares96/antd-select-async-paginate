@@ -7,6 +7,7 @@ import {
 	buildSelectedValuesSet,
 	everyOptionSelected,
 	isGroupedOptions,
+	restoreSelectedOptions,
 } from "./selectionUtils";
 import type {
 	AsyncPaginateProps,
@@ -367,18 +368,32 @@ export function withAsyncPaginate(
 			);
 		};
 
-		// antd's onChange(value, option) always gives the full option object(s)
-		// as the 2nd argument — that's what this library's value/onChange
-		// contract has always exposed, so ignore the primitive 1st argument.
+		// antd's onChange(value, option) gives the option object(s) as the 2nd
+		// argument — that's what this library's value/onChange contract has
+		// always exposed. The primitive 1st argument is only used to restore
+		// selected options that aren't in the loaded page (antd sends `{}`).
 		const handleChange = useCallback<AntdOnChange>(
-			(_value, option) => {
-				onChange?.(option as never);
+			(rawValue, option) => {
+				onChange?.(
+					restoreSelectedOptions(
+						rawValue,
+						option as never,
+						value,
+						valueFieldName,
+					) as never,
+				);
 
 				if (closeMenuOnSelect) {
 					asyncPaginateProps.onMenuClose();
 				}
 			},
-			[onChange, closeMenuOnSelect, asyncPaginateProps.onMenuClose],
+			[
+				onChange,
+				value,
+				valueFieldName,
+				closeMenuOnSelect,
+				asyncPaginateProps.onMenuClose,
+			],
 		);
 
 		return (
